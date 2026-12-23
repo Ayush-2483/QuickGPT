@@ -12,6 +12,10 @@ import { isImageRequest, subjectForImage } from '../Client/src/imagePrompt.js'
 
 export function createApp(secret, ai = providers()) {
   const app = express()
+
+if (process.env.RENDER_EXTERNAL_URL) {
+  app.set('trust proxy', 1)
+}
   const api = express.Router()
   const payments = billing()
   const active = new Set()
