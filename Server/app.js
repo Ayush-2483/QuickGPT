@@ -15,10 +15,12 @@ export function createApp(secret, ai = providers()) {
   const api = express.Router()
   const payments = billing()
   const active = new Set()
+  const external = process.env.RENDER_EXTERNAL_URL ? new URL(process.env.RENDER_EXTERNAL_URL) : null
   app.disable('x-powered-by')
   app.use((req, res, next) => {
     const host = req.get('host')
-    check(/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host), 403, 'Open QuickGPT on localhost.')
+    const allowed = external ? host?.toLowerCase() === external.host : /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
+    check(allowed, 403, 'Unexpected request host.')
     res.set('X-Content-Type-Options', 'nosniff')
     res.set('Referrer-Policy', 'same-origin')
     res.set('X-Frame-Options', 'SAMEORIGIN')
@@ -30,7 +32,8 @@ export function createApp(secret, ai = providers()) {
     res.set('Cache-Control', 'no-store')
     if (req.method !== 'GET') {
       const origin = req.get('origin')
-      check(!origin || origin === 'http://' + req.get('host'), 403, 'Request origin does not match.')
+      const expected = external?.origin ?? ('http://' + req.get('host'))
+      check(!origin || origin === expected, 403, 'Request origin does not match.')
       check(req.is('application/json'), 415, 'Expected a JSON request.')
     }
     next()
