@@ -48,7 +48,17 @@ export function billing() {
         'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined
     })
-    if (!response.ok) console.warn('Razorpay request failed', response.status)
+    if (!response.ok) {
+  const data = await response.json().catch(() => ({}))
+
+  console.error('Razorpay request failed', {
+    status: response.status,
+    code: data.error?.code,
+    description: data.error?.description,
+    reason: data.error?.reason,
+    field: data.error?.field
+  })
+}
     check(response.ok, 502, 'Razorpay is unavailable. Check payment status before retrying.')
     return response.json()
   }
