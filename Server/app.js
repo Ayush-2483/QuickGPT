@@ -4,7 +4,7 @@ import { isObjectIdOrHexString } from 'mongoose'
 import { User, Chat, Picture } from './database.js'
 import { check, handleError } from './errors.js'
 import { account, authentication } from './auth.js'
-import { billing, plans } from './credits.js'
+import { billing, plans } from './razorpay.js'
 import { providers } from './providers.js'
 import { publicEndpoint } from './imagekit.js'
 import { illustration } from './local-art.js'
@@ -32,6 +32,7 @@ if (process.env.RENDER_EXTERNAL_URL) {
   })
   app.use('/api', api)
   api.post('/stripe/webhook', express.raw({ type: 'application/json' }), payments.webhook)
+  api.post('/razorpay/webhook', express.raw({ type: 'application/json' }), payments.razorWebhook)
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (req.method !== 'GET') {
