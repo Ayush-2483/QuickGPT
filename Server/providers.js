@@ -38,42 +38,91 @@ export function providers() {
     maxRetries: 0,
     timeout: 30000,
   })
-  let retryAt = 0
+  const groq = gemini && process.env.GROQ_API_KEY?.trim() && new OpenAI({
+    apiKey: process.env.GROQ_API_KEY.trim(), baseURL: 'https://api.groq.com/openai/v1',
+    maxRetries: 0, timeout: 30000,
+  })
+  const groqModel = process.env.GROQ_MODEL?.trim() || 'openai/gpt-oss-20b'
+  const cooldown = { Gemini: 0, Groq: 0 }
+
+  function pause(name, err) {
+    const value = err.headers?.get?.('retry-after') ?? err.headers?.['retry-after']
+    const ms = Number.isFinite(Number(value)) ? Number(value) * 1000 : Date.parse(value) - Date.now()
+    const delay = ms > 0 ? ms : 60000
+    cooldown[name] = Math.max(cooldown[name], Date.now() + delay)
+    console.warn(name, '429 cooldown ms', delay)
+  }
+
   return {
     textName: gemini ? 'Gemini' : 'Qwen 0.5B',
+    textBackup: groq ? 'Groq' : undefined,
     ...imagekitProvider({ endpoint: IMAGEKIT_URL_ENDPOINT, privateKey: IMAGEKIT_PRIVATE_KEY }),
-    async text(prompt, messages, signal) {
+    async text(prompt, messages, signal, report = () => {}) {
       const history = messages.filter((msg, i) => !msg.isImage && !messages[i+1]?.isImage)
       if (!gemini) return localText(prompt, history, signal)
       const { setTimeout: sleep } = await import('node:timers/promises')
-      const limited = 'Gemini usage limit reached. Try later. No credits used.'
-      check(Date.now() >= retryAt, 429, limited)
-      for (let attempt = 0; ; attempt++) {
+      const limited = 'Text usage limit reached. Try later. No credits used.'
+      const ask = async (client, model, recent) => {
+        signal?.throwIfAborted()
+        const result = await client.chat.completions.create({
+          model,
+          messages: [
+            { role: 'system', content: instructions },
+            ...recent.map(({ role, content }) => ({ role, content })),
+            { role: 'user', content: prompt },
+          ],
+        }, { signal })
+        const choice = result.choices?.[0]
+        check(choice?.finish_reason !== 'content_filter' && choice?.message?.content?.trim(),
+          502, 'No text was returned. Try rephrasing. No credits used.')
+        return choice.message.content
+      }
+
+      for (let attempt = 0; Date.now() >= cooldown.Gemini; attempt++) {
         try {
-          const result = await gemini.chat.completions.create({
-            model: GEMINI_MODEL || 'gemini-helium',
-            messages: [
-              { role: 'system', content: instructions },
-              ...history.slice(-16).map(({ role, content }) => ({ role, content })),
-              { role: 'user', content: prompt },
-            ],
-          }, { signal })
-          return result.choices[0]?.message?.content
+          return await ask(gemini, GEMINI_MODEL || 'gemini-helium', history.slice(-16))
         } catch (err) {
-          if (signal?.aborted) throw err
-          if (attempt < 2 && [500, 502, 503, 504].includes(err.status)) {
-            await sleep(1000 * 2 ** attempt + Math.random() * 500, undefined, { signal })
-            check(Date.now() >= retryAt, 429, limited)
-            continue
+          if (signal?.aborted || err.httpStatus) throw err
+          if (err.status === 429) {
+            pause('Gemini', err)
+            break
           }
-          if (err.status !== 429) throw err
-          const retry = err.headers?.get?.('retry-after') ?? err.headers?.['retry-after']
-          const delay = Number.isFinite(Number(retry)) ? Number(retry) * 1000 : Date.parse(retry) - Date.now()
-          const wait = Number.isFinite(delay) && delay > 0 ? delay : 60000
-          retryAt = Math.max(retryAt, Date.now() + wait)
-          console.warn('Generation failed Gemini 429', GEMINI_MODEL || 'gemini-helium', 'cooldown ms', wait)
+          const transient = [408, 500, 502, 503, 504].includes(err.status) ||
+            ['APIConnectionError', 'APIConnectionTimeoutError'].includes(err.name)
+          if (!transient) throw err
+          if (groq && Date.now() >= cooldown.Groq) {
+            console.warn('Gemini unavailable, switching to Groq', err.status || err.name)
+            break
+          }
+          if (attempt >= 2) throw err
+          await sleep(1000 * 2 ** attempt + Math.random() * 500, undefined, { signal })
+        }
+      }
+
+      check(groq && Date.now() >= cooldown.Groq, 429, limited)
+      // Send only recent complete text pairs, bounded for the backup model.
+      const recent = []
+      let budget = Math.max(0, 12000 - prompt.length)
+      for (let i = history.length - 2; i >= 0 && recent.length < 8; i -= 2) {
+        const pair = history.slice(i, i + 2)
+        if (pair[0].role !== 'user' || pair[1].role !== 'assistant') break
+        budget -= pair[0].content.length + pair[1].content.length
+        if (budget < 0) break
+        recent.unshift(...pair)
+      }
+      report('Groq')
+      try {
+        const answer = await ask(groq, groqModel, recent)
+        console.info('QuickGPT text completed via Groq')
+        return answer
+      } catch (err) {
+        if (signal?.aborted || err.httpStatus) throw err
+        if (err.status === 429) {
+          pause('Groq', err)
           check(false, 429, limited)
         }
+        console.warn('Groq fallback failed', err.status || err.name)
+        check(false, 502, 'Text providers unavailable. Try later. No credits used.')
       }
     },
   }

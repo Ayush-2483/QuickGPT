@@ -20,7 +20,8 @@ export default function ChatBox() {
   const waiting = pending && pending.id === id
   const messages = selectedChat?.messages
   const fresh = !messages?.length && !waiting
-  const model = mode === 'sketch' ? 'Local sketch' : image ? 'ImageKit' : session.text
+  const textLabel = session.textBackup ? session.text + ' · ' + session.textBackup + ' backup' : session.text
+  const model = mode === 'sketch' ? 'Local sketch' : image ? 'ImageKit' : textLabel
   const modes = [['text', 'Text', MessageCircle], ['image', 'Image', Image], ['sketch', 'Sketch', PencilRuler]]
   const firstName = user.name.trim().split(/\s+/)[0]
   useEffect(() => {

@@ -46,7 +46,7 @@ if (process.env.RENDER_EXTERNAL_URL) {
   api.use(express.json({ limit: '48kb' }), cookieParser(), authentication(secret))
   api.get('/session', async (req, res) => {
     const chats = await Chat.find({ userId: req.user.id }).sort({ updatedAt: -1 }).lean()
-    res.json({ user: account(req.user), chats, plans, billing: payments.mode, text: ai.textName, image: ai.imageName,
+    res.json({ user: account(req.user), chats, plans, billing: payments.mode, text: ai.textName, textBackup: ai.textBackup, image: ai.imageName,
       imagekit: ai.imageSettings(req.user) })
   })
   api.post('/imagekit', async (req, res) => {
@@ -120,7 +120,7 @@ if (process.env.RENDER_EXTERNAL_URL) {
           })
           reply.content = '/api/images/' + picture.id
         } else {
-          reply.content = (await ai.text(input, chat.messages, signal))?.trim()
+          reply.content = (await ai.text(input, chat.messages, signal, name => { reply.provider = name }))?.trim()
           if (!reply.content) throw Error('Empty response')
         }
         signal.throwIfAborted()
