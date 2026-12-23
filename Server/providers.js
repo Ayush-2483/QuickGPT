@@ -38,12 +38,12 @@ export function providers() {
     maxRetries: 0,
     timeout: 30000,
   })
-  const groq = gemini && process.env.GROQ_API_KEY?.trim() && new OpenAI({
-    apiKey: process.env.GROQ_API_KEY.trim(), baseURL: 'https://api.groq.com/openai/v1',
+  const openai = process.env.OPENAI_API_KEY?.trim() && new OpenAI({
+    apiKey: process.env.OPENAI_API_KEY.trim(), baseURL: 'https://api.openai.com/v1',
     maxRetries: 0, timeout: 30000,
   })
-  const groqModel = process.env.GROQ_MODEL?.trim() || 'openai/gpt-oss-20b'
-  const cooldown = { Gemini: 0, Groq: 0 }
+  const openaiModel = process.env.OPENAI_MODEL?.trim() || 'gpt-4.1-mini'
+  const cooldown = { Gemini: 0, OpenAI: 0 }
 
   function pause(name, err) {
     const value = err.headers?.get?.('retry-after') ?? err.headers?.['retry-after']
@@ -54,18 +54,19 @@ export function providers() {
   }
 
   return {
-    textName: gemini ? 'Gemini' : 'Qwen 0.5B',
-    textBackup: groq ? 'Groq' : undefined,
+    textName: gemini ? 'Gemini' : openai ? 'OpenAI' : 'Qwen 0.5B',
+    textBackup: gemini && openai ? 'OpenAI' : undefined,
     ...imagekitProvider({ endpoint: IMAGEKIT_URL_ENDPOINT, privateKey: IMAGEKIT_PRIVATE_KEY }),
     async text(prompt, messages, signal, report = () => {}) {
       const history = messages.filter((msg, i) => !msg.isImage && !messages[i+1]?.isImage)
-      if (!gemini) return localText(prompt, history, signal)
+      if (!gemini && !openai) return localText(prompt, history, signal)
       const { setTimeout: sleep } = await import('node:timers/promises')
       const limited = 'Text usage limit reached. Try later. No credits used.'
       const ask = async (client, model, recent) => {
         signal?.throwIfAborted()
         const result = await client.chat.completions.create({
           model,
+          ...(client === openai ? { store: false } : {}),
           messages: [
             { role: 'system', content: instructions },
             ...recent.map(({ role, content }) => ({ role, content })),
@@ -78,7 +79,7 @@ export function providers() {
         return choice.message.content
       }
 
-      for (let attempt = 0; Date.now() >= cooldown.Gemini; attempt++) {
+      for (let attempt = 0; gemini && Date.now() >= cooldown.Gemini; attempt++) {
         try {
           return await ask(gemini, GEMINI_MODEL || 'gemini-helium', history.slice(-16))
         } catch (err) {
@@ -90,8 +91,8 @@ export function providers() {
           const transient = [408, 500, 502, 503, 504].includes(err.status) ||
             ['APIConnectionError', 'APIConnectionTimeoutError'].includes(err.name)
           if (!transient) throw err
-          if (groq && Date.now() >= cooldown.Groq) {
-            console.warn('Gemini unavailable, switching to Groq', err.status || err.name)
+          if (openai && Date.now() >= cooldown.OpenAI) {
+            console.warn('Gemini unavailable, switching to OpenAI', err.status || err.name)
             break
           }
           if (attempt >= 2) throw err
@@ -99,7 +100,7 @@ export function providers() {
         }
       }
 
-      check(groq && Date.now() >= cooldown.Groq, 429, limited)
+      check(openai && Date.now() >= cooldown.OpenAI, 429, limited)
       // Send only recent complete text pairs, bounded for the backup model.
       const recent = []
       let budget = Math.max(0, 12000 - prompt.length)
@@ -110,18 +111,18 @@ export function providers() {
         if (budget < 0) break
         recent.unshift(...pair)
       }
-      report('Groq')
+      report('OpenAI')
       try {
-        const answer = await ask(groq, groqModel, recent)
-        console.info('QuickGPT text completed via Groq')
+        const answer = await ask(openai, openaiModel, recent)
+        console.info('QuickGPT text completed via OpenAI')
         return answer
       } catch (err) {
         if (signal?.aborted || err.httpStatus) throw err
         if (err.status === 429) {
-          pause('Groq', err)
+          pause('OpenAI', err)
           check(false, 429, limited)
         }
-        console.warn('Groq fallback failed', err.status || err.name)
+        console.warn('OpenAI request failed', err.status || err.name)
         check(false, 502, 'Text providers unavailable. Try later. No credits used.')
       }
     },
