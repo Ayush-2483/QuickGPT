@@ -52,6 +52,16 @@ export function authentication(secret) {
       // A browser visiting for the first time has no session cookie.
     }
     req.user = id && await User.findById(id)
+    if (req.user?.$isDefault('credits')) {
+  const result = await User.updateOne(
+    { _id: id, credits: { $exists: false } },
+    { $set: { credits: req.user.credits } }
+  )
+
+  if (!result.matchedCount) {
+    req.user = await User.findById(id)
+  }
+}
     if (req.path === '/session' && !req.user) return res.json({ user: null })
     check(req.user, 401, 'Sign in to continue.')
     next()
