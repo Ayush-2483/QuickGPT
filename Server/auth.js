@@ -5,7 +5,12 @@ import jwt from 'jsonwebtoken'
 import { User, Chat } from './database.js'
 import { check } from './errors.js'
 
-export const account = user => ({ _id: user.id, name: user.name, email: user.email, credits: user.credits })
+export const account = user => ({
+  _id: user.id,
+  name: user.name?.trim() || 'User',
+  email: user.email,
+  credits: user.credits
+})
 const cookie = 'quickgpt_session'
 const options = { httpOnly: true, sameSite: 'lax', path: '/api' }
 
