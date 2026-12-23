@@ -1,0 +1,17 @@
+{
+  "name": "quickgpt-local",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "dev": "node Server/index.js --dev",
+    "build": "npm --prefix Client run build",
+    "start": "node Server/index.js",
+    "setup": "cd Client && npm ci && cd ../Server && npm ci && node download-model.js",
+    "model": "node Server/download-model.js",
+    "lint": "npm --prefix Client run lint",
+    "test": "node --test Server/test/*.test.js"
+  }
+}
+
+

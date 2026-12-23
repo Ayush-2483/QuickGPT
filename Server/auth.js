@@ -1,0 +1,55 @@
+import { Router } from 'express'
+import { rateLimit } from 'express-rate-limit'
+import bcrypt from 'bcryptjs'
+import jwt from 'jsonwebtoken'
+import { User, Chat } from './database.js'
+import { check } from './errors.js'
+
+export const account = user => ({ _id: user.id, name: user.name, email: user.email, credits: user.credits })
+const cookie = 'quickgpt_session'
+const options = { httpOnly: true, sameSite: 'lax', path: '/api' }
+
+export function authentication(secret) {
+  const router = Router()
+  const limit = rateLimit({
+    windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false,
+    message: { error: 'Too many attempts. Try again in a minute.' },
+  })
+  function signIn(user, res) {
+    const token = jwt.sign({ sub: user.id }, secret, { expiresIn: '7d' })
+    res.cookie(cookie, token, { ...options, maxAge: 7 * 86400000 })
+    res.json({ user: account(user) })
+  }
+  router.post('/auth/logout', (req, res) => {
+    res.clearCookie(cookie, options).json({ ok: true })
+  })
+  router.post(['/auth/register', '/auth/login'], limit, async (req, res) => {
+    const { name, email, password } = req.body || {}
+    check(typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()), 400, 'Enter a valid email address.')
+    check(typeof password === 'string' && password.length >= 8 && Buffer.byteLength(password) <= 72,
+      400, 'Use a password of at least 8 characters and at most 72 bytes.')
+    const address = email.trim().toLowerCase()
+    if (req.path === '/auth/register') {
+      check(typeof name === 'string' && name.trim() && name.trim().length <= 50, 400, 'Enter a name of up to 50 characters.')
+      const user = await User.create({ name: name.trim(), email: address, password: await bcrypt.hash(password, 12) })
+      await Chat.create({ userId: user._id })
+      return signIn(user, res)
+    }
+    const user = await User.findOne({ email: address }).select('+password')
+    check(user && await bcrypt.compare(password, user.password), 401, 'Email or password is incorrect.')
+    signIn(user, res)
+  })
+  router.use(async (req, res, next) => {
+    let id
+    try {
+      id = jwt.verify(req.cookies[cookie], secret, { algorithms: ['HS256'] }).sub
+    } catch {
+      // A browser visiting for the first time has no session cookie.
+    }
+    req.user = id && await User.findById(id)
+    if (req.path === '/session' && !req.user) return res.json({ user: null })
+    check(req.user, 401, 'Sign in to continue.')
+    next()
+  })
+  return router
+}

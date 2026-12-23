@@ -1,0 +1,58 @@
+.landscape {
+  position: absolute; z-index: -1; inset: 0 0 auto; width: 100%; height: 88%; pointer-events: none; overflow: hidden;
+  --zenith:#e4eaff; --sky:#f1edff; --blush:#fee4ed; --mist:#f6f2ff;
+  --ridge0:#cfbbeb; --ridge1:#beafe8; --ridge2:#a099e3;
+  --ridge3:#847fd0; --ridge4:#6d65b6; --ridge5:#413d87;
+  --bird:#9684bd; --glow:#ffd3a6; --cloud:#fffbf7;
+}
+.landscape svg { display: block; height: 100%; width: 100%; }
+.landscape:not(.cover-scene) { mask-image: linear-gradient(#000 12%, #000 40%, #0006 67%,transparent 86%); }
+.landscape:not(.cover-scene)::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 46%, var(--sky) 0%,transparent 58%); }
+.landscape .night-sky { display: none; }
+.dark .landscape {
+  --zenith:#11132d; --sky:#252552; --blush:#955582; --mist:#372f66;
+  --ridge0:#5c518d; --ridge1:#483a83; --ridge2:#362f70;
+  --ridge3:#242455; --ridge4:#16173f; --ridge5:#0c1032;
+  --bird:#b3abe2; --glow:#d197cf; --cloud:#a481c020;
+}
+.dark .landscape .night-sky { display: block; }
+.dark .landscape .sun circle:last-child { fill: #e2e2ff; }
+.dark .landscape .birds { opacity: .4; }
+.sun { transform-origin: 1180px 224px; transform: scale(var(--unit-x,1),var(--unit-y,1)); }
+.login-page { display: grid; grid-template-columns: 1.12fr 1fr; background: var(--side); min-height: 100vh; min-height: 100dvh; }
+.auth-art { position: relative; isolation: isolate; display: flex; padding: clamp(30px,4vw,75px); align-items: flex-start; overflow: hidden; }
+.auth-art .brand { font-size: 26px; }
+.landscape.cover-scene { height: 100%; }
+.cover-scene svg { width: 181%; margin-left: -67%; }
+.birds { transform-origin: 248px 174px; transform: scale(var(--unit-x,1),var(--unit-y,1)); }
+.cover-scene .sun { transform: scale(var(--unit-x,1),var(--unit-y,1)) scale(1.42); }
+.cover-scene .birds { transform: translate(495px,65px) scale(var(--unit-x,1),var(--unit-y,1)); }
+.login-panel { display: grid; place-items: center; padding: 36px 26px; }
+.login-card { display: grid; gap: 22px; width: min(100%,374px); }
+.login-card h1 { font-size: clamp(30px, 3vw, 38px); line-height: 1.16; font-weight: 600; letter-spacing: -.045em; }
+.login-card header p { margin-top: 9px; font-size: 16px; }
+.login-card header { margin-bottom: 8px; }
+.login-card label { font-size: 14px; font-weight: 500; }
+.auth-switch { font-weight: 540; color: var(--accent); }
+.auth-switch:hover { text-decoration: underline; }
+.field { gap: 10px; margin-top: 8px; padding: 0 14px; background: var(--panel); border-radius: 12px; border: 1px solid var(--line); font-weight: 400; }
+.field svg { width: 17px; height: 17px; color: var(--muted); stroke-width: 1.7; }
+.field input { flex: 1; width: 100%; height: 47px; font-size: 15px; }
+.field input::placeholder { opacity: .76; }
+.login-card .primary { min-height: 48px; margin-top: 4px; }
+@media(max-width:767px) {
+  .login-page { display: flex; flex-direction: column; }
+  .auth-art { min-height: 155px; height: 27dvh; padding: 24px; }
+  .auth-art .brand { font-size: 21px; }
+  .auth-art img { width: 33px; }
+  .login-panel { padding-block: 32px; flex: 1; }
+  .cover-scene svg { width: 100%; margin: 0; }
+  .cover-scene .sun { transform: scale(var(--unit-x,1),var(--unit-y,1)); }
+  .cover-scene .birds { transform: scale(var(--unit-x,1),var(--unit-y,1)); }
+  .login-card { gap: 17px; }
+}
+@media(max-width:450px) {
+  .landscape:not(.cover-scene) svg { width: 135%; margin-left: -17.5%; }
+  .landscape:not(.cover-scene) .birds { transform: translate(85px,-40px) scale(var(--unit-x,1),var(--unit-y,1)); }
+  .landscape:not(.cover-scene) .sun { transform: translate(-70px,-55px) scale(var(--unit-x,1),var(--unit-y,1)) scale(1.17); }
+}
