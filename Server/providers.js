@@ -35,7 +35,8 @@ export function providers() {
   const { GEMINI_API_KEY, GEMINI_MODEL, IMAGEKIT_URL_ENDPOINT, IMAGEKIT_PRIVATE_KEY } = process.env
   const gemini = GEMINI_API_KEY && new OpenAI({
     apiKey: GEMINI_API_KEY, baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-    maxRetries: 1, timeout: 60000,
+    maxRetries: 3,
+    timeout: 30000,
   })
   return {
     textName: gemini ? 'Gemini' : 'Qwen 0.5B',
