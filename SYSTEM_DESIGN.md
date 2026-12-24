@@ -81,6 +81,8 @@ erDiagram
   }
 ```
 
+New registrations use the dedicated `quickgptusers` collection. The previous `users` collection can carry incompatible unique indexes. Login and session lookup resolve both collections and preserve existing account IDs. Email checks cover both. A unique email index protects concurrent registrations in the new collection. Existing credit, picture and order writes use the account's original identity. No legacy indexes are dropped. Do not run two different registration versions concurrently.
+
 This is a logical diagram. MongoDB uses `_id` for primary keys. The hash is held in `User.password`. Messages are embedded in the chat document. An image message points to an authenticated image URL. Binary data is excluded from normal queries. The optional local signing key is a separate Setting record. [QuickGPTOrder](Server/razorpay.js) stores the order ID, owner and a snapshot of the server price and credits at checkout.
 
 ## One Razorpay test order

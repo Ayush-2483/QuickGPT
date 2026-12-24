@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { User, Chat } from './database.js'
+import { User, LegacyUser, accountById, Chat } from './database.js'
 import { check } from './errors.js'
 
 export const account = user => ({
@@ -35,12 +35,21 @@ export function authentication(secret, secure = false) {
     const address = email.trim().toLowerCase()
     if (req.path === '/auth/register') {
       check(typeof name === 'string' && name.trim() && name.trim().length <= 50, 400, 'Enter a name of up to 50 characters.')
+      check(!await LegacyUser.exists({ email: address }), 409, 'This email is already registered. Try signing in.')
       const user = await User.create({ name: name.trim(), email: address, password: await bcrypt.hash(password, 12) })
-      await Chat.create({ userId: user._id })
+      try {
+        await Chat.create({ userId: user._id })
+      } catch (err) {
+        // Registration never issued a cookie. Do not leave a half-created account.
+        await User.deleteOne({ _id: user._id })
+        throw err
+      }
       return signIn(user, res)
     }
     const user = await User.findOne({ email: address }).select('+password')
-    check(user && await bcrypt.compare(password, user.password), 401, 'Email or password is incorrect.')
+      ?? await LegacyUser.findOne({ email: address }).select('+password')
+    check(typeof user?.password === 'string' && await bcrypt.compare(password, user.password),
+      401, 'Email or password is incorrect.')
     signIn(user, res)
   })
   router.use(async (req, res, next) => {
@@ -50,14 +59,14 @@ export function authentication(secret, secure = false) {
     } catch {
       // A browser visiting for the first time has no session cookie.
     }
-    req.user = id && await User.findById(id)
+    req.user = id && await accountById(id)
     if (req.user?.$isDefault('credits')) {
       // Only repair older users that have no balance field. Zero is a valid balance.
-      const result = await User.updateOne(
+      const result = await req.user.constructor.updateOne(
         { _id: id, credits: { $exists: false } },
         { $set: { credits: req.user.credits } }
       )
-      if (!result.matchedCount) req.user = await User.findById(id)
+      if (!result.matchedCount) req.user = await accountById(id)
     }
     if (req.path === '/session' && !req.user) return res.json({ user: null })
     check(req.user, 401, 'Sign in to continue.')

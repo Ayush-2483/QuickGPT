@@ -1,5 +1,5 @@
 import Stripe from 'stripe'
-import { User } from './database.js'
+import { accountModel } from './database.js'
 import { check } from './errors.js'
 
 export const plans = [
@@ -16,6 +16,7 @@ export async function fulfill(session, owner) {
       && session.amount_total === plan.price * 100 && session.currency === 'usd',
     400, 'This test checkout has not been verified.')
   // The payment record and balance change are atomic even on standalone MongoDB.
+  const User = await accountModel(userId)
   await User.updateOne({ _id: userId, redeemed: { $ne: session.id } },
     { $inc: { credits: plan.credits }, $addToSet: { redeemed: session.id } })
 }
@@ -30,7 +31,7 @@ export function billing(env = process.env) {
       const plan = plans.find(item => item.id === req.body?.planId)
       check(plan, 400, 'Choose a valid credit pack.')
       if (!stripe) {
-        const user = await User.findByIdAndUpdate(req.user.id, { $inc: { credits: plan.credits } }, { returnDocument: 'after' })
+        const user = await req.user.constructor.findByIdAndUpdate(req.user.id, { $inc: { credits: plan.credits } }, { returnDocument: 'after' })
         return res.json({ credits: user.credits })
       }
       const origin = env.RENDER_EXTERNAL_URL ? new URL(env.RENDER_EXTERNAL_URL).origin : 'http://' + req.get('host')
@@ -50,7 +51,7 @@ export function billing(env = process.env) {
       const id = req.body?.id
       check(stripe && typeof id === 'string' && /^cs_test_[\w]+$/.test(id), 400, 'Invalid test checkout.')
       await fulfill(await stripe.checkout.sessions.retrieve(id), req.user.id)
-      res.json({ credits: (await User.findById(req.user.id)).credits })
+      res.json({ credits: (await req.user.constructor.findById(req.user.id)).credits })
     },
     async webhook(req, res) {
       const secret = env.STRIPE_WEBHOOK_SECRET

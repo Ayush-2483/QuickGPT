@@ -534,6 +534,8 @@ The API returns JSON errors in this shape:
 
 ## Data model
 
+New accounts are stored in `quickgptusers`. Earlier accounts remain in `users` and continue to use their existing chat history and credit balance. See [account compatibility](SYSTEM_DESIGN.md#data-model).
+
 ### User
 
 - Name

@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import mongoose from 'mongoose'
-import { User } from './database.js'
+import { accountModel } from './database.js'
 import { check } from './errors.js'
 import { billing as stripeBilling, plans as stripePlans } from './credits.js'
 
@@ -77,6 +77,7 @@ export function billing(env = process.env, transport = fetch) {
       409, 'Payment was not captured or was refunded. Check its status before paying again.')
     // One atomic update across callbacks, webhook retries and concurrent requests.
     const token = 'razorpay:' + mode + ':' + order._id
+    const User = await accountModel(order.owner)
     const result = await User.updateOne({ _id: order.owner, redeemed: { $ne: token } },
       { $inc: { credits: order.credits }, $addToSet: { redeemed: token } })
     if (!result.matchedCount) {
@@ -106,7 +107,7 @@ export function billing(env = process.env, transport = fetch) {
       const order = await Order.findOne({ _id: id, owner: req.user.id, mode })
       check(order && valid(order._id + '|' + pid, sig, secret), 403, 'Payment verification failed.')
       if (!await settle(order, pid)) return res.status(202).json({ pending: true })
-      res.json({ credits: (await User.findById(req.user.id)).credits })
+      res.json({ credits: (await req.user.constructor.findById(req.user.id)).credits })
     },
     async razorWebhook(req, res) {
       if (!hook) return res.sendStatus(404)

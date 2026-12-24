@@ -2,7 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import mongoose from 'mongoose'
-import { connect } from '../database.js'
+import { connect, User, LegacyUser } from '../database.js'
+import bcrypt from 'bcryptjs'
+import { fulfill } from '../credits.js'
 import { createApp } from '../app.js'
 
 test('hosted session and sketch work through a trusted HTTPS origin', async t => {
@@ -40,6 +42,12 @@ test('hosted session and sketch work through a trusted HTTPS origin', async t =>
       req.end(data ? JSON.stringify(data) : undefined)
     })
   }
+  // Reproduce an old collection with an unrelated unique index and a missing field.
+  await LegacyUser.collection.createIndex({ username: 1 }, { unique: true })
+  const password = randomUUID()
+  const previous = await LegacyUser.create({
+    email: 'existing@example.test', name: 'Existing', password: await bcrypt.hash(password, 4), credits: 9,
+  })
   const credentials = { name: 'Demo', email: 'demo@example.test', password: randomUUID() }
   assert.equal((await call('auth/register', credentials, 'https://other.invalid')).status, 403)
   const registered = await call('auth/register', credentials)
@@ -55,4 +63,19 @@ test('hosted session and sketch work through a trusted HTTPS origin', async t =>
   assert.equal((await call('session')).data.user, null)
   assert.equal((await call('auth/login', credentials)).status, 200)
   assert.equal((await call('session')).data.chats[0].messages.length, 2)
+  assert.equal(await User.countDocuments(), 1)
+  await call('auth/logout', {})
+  const old = { email: previous.email, password, name: previous.name }
+  assert.equal((await call('auth/register', old)).status, 409)
+  assert.equal((await call('auth/login', old)).status, 200)
+  const chat = (await call('chats', {})).data.chat
+  const sketch = await call('chats/' + chat._id + '/messages', { mode: 'sketch', prompt: 'Sunset' })
+  assert.equal(sketch.data.credits, 7)
+  await fulfill({
+    id: 'cs_test_legacy', metadata: { app: 'quickgpt', planId: 'basic', userId: previous.id },
+    mode: 'payment', livemode: false, currency: 'usd', amount_total: 1000, payment_status: 'paid',
+  })
+  assert.equal((await call('credits/balance')).data.credits, 107)
+  assert.equal((await User.findOne({ email: credentials.email })).credits, 18)
+  assert.equal(await LegacyUser.countDocuments(), 1)
 })

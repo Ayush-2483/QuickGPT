@@ -57,7 +57,7 @@ export function createApp(secret, ai = providers(), payments = billing()) {
     check(!ai.imageSettings(req.user).managed, 409, 'The server already supplies an ImageKit endpoint.')
     const endpoint = req.body?.endpoint === '' ? '' : publicEndpoint(req.body?.endpoint)
     req.user.imagekitEndpoint = endpoint
-    await User.updateOne({ _id: req.user.id }, { $set: { imagekitEndpoint: endpoint } })
+    await req.user.constructor.updateOne({ _id: req.user.id }, { $set: { imagekitEndpoint: endpoint } })
     res.json({ imagekit: ai.imageSettings(req.user) })
   })
   api.get('/credits/balance', (req, res) => res.json({ credits: req.user.credits }))
@@ -135,7 +135,7 @@ export function createApp(secret, ai = providers(), payments = billing()) {
         check(false, 502, reply.provider + ' could not finish the request. Please retry. No credits were used.')
       }
       // Bill only completed generations. Compensate if the chat cannot be saved.
-      charged = await User.findOneAndUpdate({ _id: userId, credits: { $gte: cost } },
+      charged = await req.user.constructor.findOneAndUpdate({ _id: userId, credits: { $gte: cost } },
         { $inc: { credits: -cost } }, { returnDocument: 'after' })
       check(charged, 402, 'Insufficient credits.')
       if (picture) await picture.save()
@@ -146,7 +146,7 @@ export function createApp(secret, ai = providers(), payments = billing()) {
       res.json({ chat, credits: charged.credits, warning })
     } catch (err) {
       if (!saved && charged) {
-        await User.updateOne({ _id: userId }, { $inc: { credits: cost } })
+        await req.user.constructor.updateOne({ _id: userId }, { $inc: { credits: cost } })
         if (picture) await Picture.deleteOne({ _id: picture.id })
       }
       throw err
