@@ -4,23 +4,27 @@ import { isObjectIdOrHexString } from 'mongoose'
 import { User, Chat, Picture } from './database.js'
 import { check, handleError } from './errors.js'
 import { account, authentication } from './auth.js'
-import { billing, plans } from './razorpay.js'
+import { billing } from './razorpay.js'
 import { providers } from './providers.js'
 import { publicEndpoint } from './imagekit.js'
 import { illustration } from './local-art.js'
 import { isImageRequest, subjectForImage } from '../Client/src/imagePrompt.js'
 
-export function createApp(secret, ai = providers()) {
+export function createApp(secret, ai = providers(), payments = billing()) {
   const app = express()
 
-if (process.env.RENDER_EXTERNAL_URL) {
-  app.set('trust proxy', 1)
-}
+  if (process.env.RENDER_EXTERNAL_URL) app.set('trust proxy', 1)
   const api = express.Router()
-  const payments = billing()
   const active = new Set()
   const external = process.env.RENDER_EXTERNAL_URL ? new URL(process.env.RENDER_EXTERNAL_URL) : null
   app.disable('x-powered-by')
+  app.get('/healthz', (_req, res) => {
+    const ready = User.db.readyState === 1
+    res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json({
+      status: ready ? 'ready' : 'database unavailable',
+      revision: process.env.RENDER_GIT_COMMIT?.slice(0, 8),
+    })
+  })
   app.use((req, res, next) => {
     const host = req.get('host')
     const allowed = external ? host?.toLowerCase() === external.host : /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
@@ -35,7 +39,7 @@ if (process.env.RENDER_EXTERNAL_URL) {
   api.post('/razorpay/webhook', express.raw({ type: 'application/json' }), payments.razorWebhook)
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
-    if (req.method !== 'GET') {
+    if (!['GET', 'HEAD'].includes(req.method)) {
       const origin = req.get('origin')
       const expected = external?.origin ?? ('http://' + req.get('host'))
       check(!origin || origin === expected, 403, 'Request origin does not match.')
@@ -43,19 +47,20 @@ if (process.env.RENDER_EXTERNAL_URL) {
     }
     next()
   })
-  api.use(express.json({ limit: '48kb' }), cookieParser(), authentication(secret))
+  api.use(express.json({ limit: '48kb' }), cookieParser(), authentication(secret, external?.protocol === 'https:'))
   api.get('/session', async (req, res) => {
     const chats = await Chat.find({ userId: req.user.id }).sort({ updatedAt: -1 }).lean()
-    res.json({ user: account(req.user), chats, plans, billing: payments.mode, text: ai.textName, textBackup: ai.textBackup, image: ai.imageName,
+    res.json({ user: account(req.user), chats, plans: payments.plans, billing: payments.mode, text: ai.textName, textBackup: ai.textBackup, image: ai.imageName,
       imagekit: ai.imageSettings(req.user) })
   })
   api.post('/imagekit', async (req, res) => {
     check(!ai.imageSettings(req.user).managed, 409, 'The server already supplies an ImageKit endpoint.')
     const endpoint = req.body?.endpoint === '' ? '' : publicEndpoint(req.body?.endpoint)
     req.user.imagekitEndpoint = endpoint
-    await req.user.save()
+    await User.updateOne({ _id: req.user.id }, { $set: { imagekitEndpoint: endpoint } })
     res.json({ imagekit: ai.imageSettings(req.user) })
   })
+  api.get('/credits/balance', (req, res) => res.json({ credits: req.user.credits }))
   api.post('/credits/checkout', payments.checkout)
   api.post('/credits/verify', payments.verify)
   api.post('/chats', async (req, res) => {

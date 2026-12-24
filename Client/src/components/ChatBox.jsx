@@ -23,11 +23,11 @@ export default function ChatBox() {
   const textLabel = session.textBackup ? session.text + ' · ' + session.textBackup + ' backup' : session.text
   const model = mode === 'sketch' ? 'Local sketch' : image ? 'ImageKit' : textLabel
   const modes = [['text', 'Text', MessageCircle], ['image', 'Image', Image], ['sketch', 'Sketch', PencilRuler]]
-  const firstName = user.name.trim().split(/\s+/)[0]
+  const firstName = (user.name || 'User').trim().split(/\s+/)[0]
   useEffect(() => {
     if (focusToken) input.current?.focus()
   }, [focusToken])
-  const limit = image ? 500 : session.text === 'Gemini' ? 8000 : 2400
+  const limit = image ? 500 : session.text === 'Qwen 0.5B' ? 2400 : 8000
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' })

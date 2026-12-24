@@ -32,7 +32,9 @@ async function localText(prompt, history, signal) {
 }
 
 export function providers() {
-  const { GEMINI_API_KEY, GEMINI_MODEL, IMAGEKIT_URL_ENDPOINT, IMAGEKIT_PRIVATE_KEY } = process.env
+  const { IMAGEKIT_URL_ENDPOINT, IMAGEKIT_PRIVATE_KEY } = process.env
+  const GEMINI_API_KEY = process.env.GEMINI_API_KEY?.trim()
+  const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim()
   const gemini = GEMINI_API_KEY && new OpenAI({
     apiKey: GEMINI_API_KEY, baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
     maxRetries: 0,
@@ -59,7 +61,11 @@ export function providers() {
     ...imagekitProvider({ endpoint: IMAGEKIT_URL_ENDPOINT, privateKey: IMAGEKIT_PRIVATE_KEY }),
     async text(prompt, messages, signal, report = () => {}) {
       const history = messages.filter((msg, i) => !msg.isImage && !messages[i+1]?.isImage)
-      if (!gemini && !openai) return localText(prompt, history, signal)
+      if (!gemini && !openai) {
+        check(!process.env.RENDER_EXTERNAL_URL || existsSync(modelPath), 503,
+          'Text chat is not configured on this server. You can still use Sketch.')
+        return localText(prompt, history, signal)
+      }
       const { setTimeout: sleep } = await import('node:timers/promises')
       const limited = 'Text usage limit reached. Try later. No credits used.'
       const ask = async (client, model, recent) => {
@@ -90,6 +96,9 @@ export function providers() {
           }
           const transient = [408, 500, 502, 503, 504].includes(err.status) ||
             ['APIConnectionError', 'APIConnectionTimeoutError'].includes(err.name)
+          const configIssue = [401, 404].includes(err.status) || err.code === 'API_KEY_INVALID'
+          if (configIssue && openai && Date.now() >= cooldown.OpenAI) break
+          check(!configIssue, 503, 'Gemini key or model unavailable. Check the server configuration. No credits used.')
           if (!transient) throw err
           if (openai && Date.now() >= cooldown.OpenAI) {
             console.warn('Gemini unavailable, switching to OpenAI', err.status || err.name)
@@ -122,6 +131,7 @@ export function providers() {
           pause('OpenAI', err)
           check(false, 429, limited)
         }
+        check(![401, 404].includes(err.status), 503, 'OpenAI key or model unavailable. Check the server configuration. No credits used.')
         console.warn('OpenAI request failed', err.status || err.name)
         check(false, 502, 'Text providers unavailable. Try later. No credits used.')
       }

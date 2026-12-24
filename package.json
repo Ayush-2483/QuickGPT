@@ -5,6 +5,7 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "dev": "node Server/index.js --dev",
+    "render-build": "npm --prefix Client ci --include=dev && npm --prefix Server ci && npm run build",
     "build": "npm --prefix Client run build",
     "start": "node Server/index.js",
     "setup": "cd Client && npm ci && cd ../Server && npm ci && node download-model.js",

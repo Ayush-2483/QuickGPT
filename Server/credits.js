@@ -20,8 +20,8 @@ export async function fulfill(session, owner) {
     { $inc: { credits: plan.credits }, $addToSet: { redeemed: session.id } })
 }
 
-export function billing() {
-  const key = process.env.STRIPE_SECRET_KEY
+export function billing(env = process.env) {
+  const key = env.STRIPE_SECRET_KEY?.trim()
   if (key && !key.startsWith('sk_test_')) throw Error('QuickGPT accepts only a Stripe test key.')
   const stripe = key && new Stripe(key)
   return {
@@ -33,7 +33,7 @@ export function billing() {
         const user = await User.findByIdAndUpdate(req.user.id, { $inc: { credits: plan.credits } }, { returnDocument: 'after' })
         return res.json({ credits: user.credits })
       }
-      const origin = 'http://' + req.get('host')
+      const origin = env.RENDER_EXTERNAL_URL ? new URL(env.RENDER_EXTERNAL_URL).origin : 'http://' + req.get('host')
       const session = await stripe.checkout.sessions.create({
         mode: 'payment', payment_method_types: ['card'],
         metadata: { app: 'quickgpt', userId: req.user.id, planId: plan.id },
@@ -53,7 +53,7 @@ export function billing() {
       res.json({ credits: (await User.findById(req.user.id)).credits })
     },
     async webhook(req, res) {
-      const secret = process.env.STRIPE_WEBHOOK_SECRET
+      const secret = env.STRIPE_WEBHOOK_SECRET
       check(stripe && secret, 404, 'Webhook is disabled.')
       let event
       try {

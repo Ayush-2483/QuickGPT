@@ -46,6 +46,7 @@ export default function Credits() {
   const { user, session, setCredits, setNotice, go } = useAppContext()
   const [busy, setBusy] = useState('')
   const [notice, show] = useState('')
+  const [pending, setPending] = useState(null)
   const local = session.billing === 'local'
   const live = session.billing === 'razorpay-live'
   const razor = live || session.billing === 'razorpay-test'
@@ -54,8 +55,41 @@ export default function Credits() {
     live ? 'One-time INR payment via Razorpay. Choose UPI at checkout when available.' :
     razor ? 'Razorpay test mode. No real payments.' : 'Stripe test mode. No real payments.'
 
+  async function confirmPayment(receipt) {
+    setPending(receipt)
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise(resolve => setTimeout(resolve, 1800 * attempt))
+      const confirmed = await api('/credits/verify', receipt)
+      if (confirmed.pending) {
+        show('Waiting for payment capture. Please do not pay again.')
+        continue
+      }
+      if (!Number.isFinite(confirmed.credits)) throw Error('Unexpected payment response.')
+      setCredits(confirmed.credits)
+      setPending(null)
+      show((live ? 'Payment confirmed. ' : 'Test successful. ') + 'Balance: ' + confirmed.credits + ' credits.')
+      return
+    }
+    show('Capture is pending. Recheck this payment before starting another one.')
+  }
+
+  async function refresh() {
+    if (busy) return
+    setBusy('check')
+    try {
+      if (pending) await confirmPayment(pending)
+      else {
+        const { credits } = await api('/credits/balance')
+        setCredits(credits)
+        show('Current balance: ' + credits + ' credits.')
+      }
+    } catch (err) {
+      show(err.message + ' Check the payment status before paying again.')
+    } finally { setBusy('') }
+  }
+
   async function checkout(plan) {
-    if (busy || disabled) return
+    if (busy || disabled || pending) return
     setBusy(plan.id)
     show('')
     let verifying = false
@@ -70,19 +104,18 @@ export default function Credits() {
         const payment = await pay(result, plan)
         if (!payment) return show('Checkout closed. If debited, refresh your balance before retrying.')
         verifying = true
-        const confirmed = await api('/credits/verify', {
+        if (payment.razorpay_order_id !== result.orderId) throw Error('Payment order mismatch.')
+        await confirmPayment({
           razorpay_order_id: result.orderId, razorpay_payment_id: payment.razorpay_payment_id,
-          razorpay_signature: payment.razorpay_signature
+          razorpay_signature: payment.razorpay_signature,
         })
-        setCredits(confirmed.credits)
-        show((live ? 'Payment confirmed. ' : 'Test successful. ') + 'Balance: ' + confirmed.credits + ' credits.')
       } else if (result.url) window.location.assign(result.url)
       else if (local && Number.isFinite(result.credits)) {
         setCredits(result.credits)
         setNotice(plan.credits + ' practice credits added')
       } else throw Error('Reload the page to update checkout.')
     } catch (err) {
-      show(verifying ? 'Payment confirmation pending. Refresh your balance before paying again.' : err.message)
+      show(verifying ? err.message + ' Check payment status before paying again.' : err.message)
     } finally { setBusy('') }
   }
 
@@ -92,6 +125,15 @@ export default function Credits() {
       <h1>Credit Plans</h1>
       <p className="muted">You have {user.credits} credits. {details}</p>
       <div role="status">{notice}</div>
+      {razor && <div className="payment-controls">
+        <button type="button" className="back" disabled={!!busy} onClick={refresh}>
+          {busy === 'check' ? 'Checking…' : pending ? 'Recheck payment' : 'Refresh balance'}
+        </button>
+        {pending && <button type="button" className="back" disabled={!!busy} onClick={() => {
+          setPending(null)
+          show('Before paying again, check your balance and Razorpay payment status.')
+        }}>Dismiss status</button>}
+      </div>}
       {!disabled && <div className="plans">
         {session.plans.map(plan => <article key={plan.id}>
           <h2><Gem size={20} />{plan.name}</h2>
@@ -99,7 +141,7 @@ export default function Credits() {
           <p><Check />{plan.credits} text responses</p>
           <p><Check />Or {plan.credits / 2} images</p>
           <p><Check />Mix text and images</p>
-          <button className="primary" disabled={!!busy} onClick={() => checkout(plan)}>
+          <button className="primary" disabled={!!busy || !!pending} onClick={() => checkout(plan)}>
             {busy === plan.id ? 'Please wait…' : local ? 'Add practice credits' :
               live ? 'Pay ₹' + plan.price : razor ? 'Test Razorpay' : 'Test checkout'}
           </button>

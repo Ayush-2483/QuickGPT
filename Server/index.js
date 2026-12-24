@@ -21,7 +21,8 @@ dotenv.config({
 
 // Server configuration
 const port = Number(process.env.PORT || 5173)
-const uri = process.env.MONGODB_URI
+const hosted = Boolean(process.env.RENDER_EXTERNAL_URL || process.env.RENDER)
+const uri = process.env.MONGODB_URI?.trim() || (!hosted && 'mongodb://127.0.0.1:27017/quickgpt_local')
 
 // Check MongoDB URI
 if (!uri) {
@@ -64,14 +65,14 @@ try {
     process.exit(1)
   })
 
-  server.listen(port, '0.0.0.0', () => {
+  server.listen(port, hosted ? '0.0.0.0' : '127.0.0.1', () => {
     console.log(`QuickGPT server running on port ${port}`)
   })
 
 } catch (error) {
   console.error('Application startup failed!')
   console.error('Error name:', error.name)
-  console.error('Error message:', error.message)
+  if (error.name.includes('Mongo')) console.error('Check MONGODB_URI, database access and the network allowlist.')
   console.error('Error code:', error.code || 'Not provided')
 
   process.exit(1)

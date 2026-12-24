@@ -22,13 +22,20 @@ export function AppContextProvider({ children }) {
 
   useEffect(() => {
     const expired = () => {
+      controller.current?.abort()
       setSession({ user: null })
       selectId('')
       setSidebar(false)
     }
     window.addEventListener('session-expired', expired)
-    api('/session').then(setSession).catch(() => setError('Cannot connect to the QuickGPT server.'))
-    return () => window.removeEventListener('session-expired', expired)
+    const request = new AbortController()
+    api('/session', null, { signal: request.signal })
+      .then(data => { if (!request.signal.aborted) setSession(data) })
+      .catch(() => { if (!request.signal.aborted) setError('Cannot connect to the QuickGPT server.') })
+    return () => {
+      request.abort()
+      window.removeEventListener('session-expired', expired)
+    }
   }, [])
 
   useEffect(() => {
@@ -49,6 +56,7 @@ export function AppContextProvider({ children }) {
 
   async function logout() {
     try {
+      controller.current?.abort()
       await api('/auth/logout', {})
       setSession({ user: null })
       selectId('')
@@ -74,7 +82,8 @@ export function AppContextProvider({ children }) {
   }
 
   function setCredits(credits) {
-    setSession(prev => ({ ...prev, user: { ...prev.user, credits } }))
+    setSession(prev => prev?.user?._id === session.user?._id && prev?.user
+      ? { ...prev, user: { ...prev.user, credits } } : prev)
   }
 
   async function send(draft) {
@@ -88,10 +97,10 @@ export function AppContextProvider({ children }) {
       setPending({ id: target._id, prompt })
       const { chat, credits, warning } = await api('/chats/' + target._id + '/messages', draft, { signal: request.signal })
       if (warning) setNotice(warning)
-      setSession(prev => ({
+      setSession(prev => prev?.user?._id === session.user._id ? {
         ...prev, user: { ...prev.user, credits },
         chats: [chat, ...prev.chats.filter(item => item._id !== chat._id)],
-      }))
+      } : prev)
     } catch (err) {
       if (err.name !== 'AbortError') setNotice(err.message)
       return false

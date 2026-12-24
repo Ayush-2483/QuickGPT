@@ -12,9 +12,8 @@ export const account = user => ({
   credits: user.credits
 })
 const cookie = 'quickgpt_session'
-const options = { httpOnly: true, sameSite: 'lax', path: '/api' }
-
-export function authentication(secret) {
+export function authentication(secret, secure = false) {
+  const options = { httpOnly: true, secure, sameSite: 'lax', path: '/api' }
   const router = Router()
   const limit = rateLimit({
     windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false,
@@ -53,15 +52,13 @@ export function authentication(secret) {
     }
     req.user = id && await User.findById(id)
     if (req.user?.$isDefault('credits')) {
-  const result = await User.updateOne(
-    { _id: id, credits: { $exists: false } },
-    { $set: { credits: req.user.credits } }
-  )
-
-  if (!result.matchedCount) {
-    req.user = await User.findById(id)
-  }
-}
+      // Only repair older users that have no balance field. Zero is a valid balance.
+      const result = await User.updateOne(
+        { _id: id, credits: { $exists: false } },
+        { $set: { credits: req.user.credits } }
+      )
+      if (!result.matchedCount) req.user = await User.findById(id)
+    }
     if (req.path === '/session' && !req.user) return res.json({ user: null })
     check(req.user, 401, 'Sign in to continue.')
     next()

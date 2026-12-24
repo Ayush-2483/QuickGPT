@@ -2,7 +2,11 @@
 
 QuickGPT is a full-stack MERN AI assistant that supports text chat, generated images, offline landscape sketches, prompt templates, chat history, community image sharing, credit-based usage, and optional payments.
 
-The application runs as a single local service: Express serves both the API and the Vite/React client on one port. It can use a local GGUF language model for text, Gemini for cloud text, ImageKit for generated images, MongoDB for persistent data, and Stripe in test mode for credit purchases.
+[Open QuickGPT on Render](https://quickgpt-ev39.onrender.com) · [System design, database diagram and checkout sequence](SYSTEM_DESIGN.md) · [Readiness](https://quickgpt-ev39.onrender.com/healthz)
+
+Express serves React and the API on one origin. Text can use Gemini, OpenAI or a local Qwen model. ImageKit creates images and Sketch renders landscapes on the server. Razorpay test checkout uses INR. Stripe test checkout and local practice credits remain alternatives.
+
+**Render setup** — From the repository root, build with `npm run render-build` and start with `npm start`. Use the [configuration checklist](SYSTEM_DESIGN.md#render-configuration-and-diagnostics) for hosted environment values and webhook setup. Keep actual keys out of Git.
 
 ## Table of contents
 
@@ -33,7 +37,7 @@ A typical text request follows this path:
 1. A React component collects and validates the prompt.
 2. `AppContext` sends it to `/api/chats/:id/messages`.
 3. Express validates the authenticated user, mode, prompt length, credit balance, and active-request state.
-4. The text provider uses Gemini or the local Qwen model.
+4. Text uses Gemini, OpenAI or the local Qwen model.
 5. The server returns the completed chat and updated credit balance.
 6. React updates context state and renders the new message.
 7. MongoDB stores the user, chat, messages, images, and payment redemption IDs.
@@ -56,7 +60,7 @@ A typical text request follows this path:
 
 ### AI modes
 
-- **Text:** Uses Gemini when configured; otherwise uses the local Qwen2.5 0.5B GGUF model.
+- **Text:** Uses Gemini or OpenAI when configured, otherwise local Qwen2.5 0.5B GGUF.
 - **Image:** Detects direct image requests or uses ImageKit explicitly.
 - **Sketch:** Generates deterministic offline SVG/WEBP landscape illustrations using prompt keywords and hashes.
 - **Prompt library:** Provides categorized starter prompts for writing, code, exploration, learning, and image creation.
@@ -69,8 +73,9 @@ A typical text request follows this path:
 - Failed generation does not charge the user.
 - Credit checks are followed by an atomic MongoDB balance update.
 - Community and local image sharing
+- Razorpay test checkout with signed verification, optional webhooks and delayed capture handling
 - Optional Stripe test checkout for credit packs
-- Free local credit packs when Stripe is not configured
+- Free practice packs only in the local configuration
 
 ### User interface
 
@@ -107,12 +112,14 @@ The client includes a login page, responsive workspace, chat composer, sidebar, 
 | HTTP-only cookies | Browser session delivery |
 | express-rate-limit | Login and registration throttling |
 | node-llama-cpp | Local Qwen model execution |
-| OpenAI SDK | Gemini OpenAI-compatible API client |
+| OpenAI SDK | Gemini compatibility and direct OpenAI chat |
 | ImageKit SDK | Image generation delivery and optional upload |
 | Sharp | Image conversion and local illustration rendering |
 | Stripe SDK | Test payment checkout and webhook processing |
 
 ## Architecture
+
+See the [runtime, data model and Razorpay flow](SYSTEM_DESIGN.md) for the complete deployment design.
 
 ```text
 Browser
@@ -124,7 +131,7 @@ Express application
   |-- Host/origin and JSON validation
   |-- Chat route orchestration
   |-- Credit billing
-  |-- Stripe webhook handling
+  |-- Razorpay and Stripe webhook handling
   |
   +--> MongoDB
   |      |-- Users
@@ -132,19 +139,19 @@ Express application
   |      |-- Messages
   |      |-- Images
   |      |-- JWT signing setting
-  |      `-- Redeemed Stripe sessions
+  |      `-- Redeemed checkout IDs and Razorpay orders
   |
   +--> Local Qwen GGUF model
-  +--> Gemini API
+  +--> Gemini or OpenAI API
   +--> ImageKit API
-  `--> Stripe API
+  `--> Razorpay or Stripe API
 ```
 
 Development and production use the same Express entry point:
 
 - `npm run dev` starts Vite middleware inside Express.
 - `npm start` serves the compiled `Client/dist` directory.
-- Both listen on the configured localhost port, normally `5173`.
+- Development uses localhost port `5173` by default. Render supplies its own port.
 
 The frontend is not an independent deployed application in this setup. Relative `/api` requests prevent the need for a separate frontend API base URL in local development.
 
@@ -192,6 +199,7 @@ QuickGPT/
 |   |   `-- api.test.js            # Integration tests on an isolated database
 |   |-- app.js                     # Express routes and request orchestration
 |   |-- auth.js                    # Registration, login, cookies, and JWT auth
+|   |-- razorpay.js                # Order creation, verification, webhook and settlement
 |   |-- credits.js                 # Credit packs, Stripe checkout, and fulfillment
 |   |-- database.js                # Mongoose models and database connection
 |   |-- download-model.js          # Downloads and verifies the local GGUF model
@@ -200,7 +208,7 @@ QuickGPT/
 |   |-- index.js                   # Server entry point
 |   |-- local-art.js               # Deterministic offline sketch generation
 |   |-- paths.js                   # Local model path
-|   |-- providers.js               # Gemini and local Qwen provider selection
+|   |-- providers.js               # Gemini, OpenAI and local Qwen selection
 |   `-- .env.example               # Environment variable template
 |-- package.json                   # Root scripts
 `-- README.md
@@ -313,19 +321,23 @@ Do not commit real API keys or secrets.
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `MONGODB_URI` | No | MongoDB connection string. Default: `mongodb://127.0.0.1:27017/quickgpt_local` |
+| `MONGODB_URI` | On Render | MongoDB connection string. Default: `mongodb://127.0.0.1:27017/quickgpt_local` |
 | `PORT` | No | Server and client port. Default: `5173` |
 | `JWT_SECRET` | No | Signs session JWTs. When omitted, QuickGPT creates and persists a random key in MongoDB |
 | `GEMINI_API_KEY` | No | Enables Gemini text mode |
 | `GEMINI_MODEL` | No | Gemini model name; falls back to `gemini-helium` |
 | `IMAGEKIT_URL_ENDPOINT` | No | Server-managed ImageKit endpoint available to all users |
 | `IMAGEKIT_PRIVATE_KEY` | No | Enables signed ImageKit URLs and private Media Library uploads |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Optional | Use OpenAI as primary or Gemini backup |
+| `PAYMENT_GATEWAY`, `RAZORPAY_MODE` | For Razorpay | Set to `razorpay` and `test` respectively |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | For Razorpay | A matching pair of test credentials |
+| `RAZORPAY_WEBHOOK_SECRET` | Recommended | Separate signing key for payment capture events |
 | `STRIPE_SECRET_KEY` | No | Stripe test secret key beginning with `sk_test_`; live keys are rejected |
 | `STRIPE_WEBHOOK_SECRET` | No | Verifies signed Stripe webhook events |
 
 ### Text providers
 
-Gemini is used when `GEMINI_API_KEY` exists. Otherwise QuickGPT uses the local Qwen model.
+Gemini takes priority when configured. OpenAI can run on its own or as a fallback. With neither configured, Qwen needs a downloaded model.
 
 The local model:
 
@@ -363,7 +375,7 @@ Generated images are:
 
 ### Stripe
 
-Without `STRIPE_SECRET_KEY`, Credits uses local practice credit packs.
+Stripe is an alternative gateway. Practice packs are limited to local development without configured payments.
 
 With a test key, QuickGPT creates a Stripe Checkout session. The server verifies:
 
@@ -505,8 +517,11 @@ All application API routes begin with `/api`.
 | POST | `/api/imagekit` | Save a user's public ImageKit endpoint |
 | GET | `/api/community` | List published and community images |
 | GET | `/api/images/:id` | Read an owned or published image |
-| POST | `/api/credits/checkout` | Start local or Stripe credit purchase |
-| POST | `/api/credits/verify` | Verify a Stripe test checkout |
+| GET | `/healthz` | Service and MongoDB readiness |
+| GET | `/api/credits/balance` | Refresh the signed-in balance |
+| POST | `/api/razorpay/webhook` | Verify the signed raw payment capture notification |
+| POST | `/api/credits/checkout` | Create an INR order, Stripe session or local grant |
+| POST | `/api/credits/verify` | Verify a Razorpay receipt or Stripe test checkout |
 | POST | `/api/stripe/webhook` | Process signed Stripe webhook events |
 
 The API returns JSON errors in this shape:
@@ -609,8 +624,8 @@ To add tests, extend `Server/test/api.test.js` or create additional files under 
 
 - Login and registration are rate-limited.
 - POST requests require JSON.
-- Origin requests must match the localhost host.
-- Host access is limited to localhost and `127.0.0.1`.
+- Origin and host checks use the Render service URL when hosted. Local mode allows localhost and `127.0.0.1`.
+- HTTPS sessions use Secure, HttpOnly cookies.
 - Request JSON is limited to 48 KB.
 - Express hides the `x-powered-by` header.
 - Security headers include `X-Content-Type-Options`, `Referrer-Policy`, and `X-Frame-Options`.
@@ -632,7 +647,7 @@ To add tests, extend `Server/test/api.test.js` or create additional files under 
 
 ### Remaining hardening opportunities
 
-QuickGPT is a local application, not a hardened public SaaS platform. Before internet deployment, add:
+The hosted demo still needs the following work before wider production use.
 
 - HTTPS and secure cookies
 - CSRF protection or stronger origin controls
@@ -677,7 +692,7 @@ These are concise defense answers for the topics most likely to come up in a tec
 
 ### 1. What is QuickGPT?
 
-"QuickGPT is a full-stack MERN application for text and image generation. React and React Router form the client; Express defines the REST API; MongoDB and Mongoose store users, chats, messages, pictures, billing state, and configuration. It supports a local Qwen model, Gemini, ImageKit, sketches, credits, authentication, and Stripe test payments."
+"QuickGPT is a full-stack MERN application for text and image generation. React and React Router form the client; Express defines the REST API; MongoDB and Mongoose store users, chats, messages, pictures, billing state, and configuration. It supports Qwen, Gemini, OpenAI, ImageKit, sketches, authentication and credit packs with Razorpay or Stripe test checkout."
 
 ### 2. Why did you choose MERN?
 
@@ -717,7 +732,7 @@ These are concise defense answers for the topics most likely to come up in a tec
 
 ### 11. How does text provider selection work?
 
-"The provider module checks `GEMINI_API_KEY`. If it exists, it creates an OpenAI-compatible Gemini client. Otherwise, it uses `node-llama-cpp` to load the local GGUF model."
+"The provider module checks `GEMINI_API_KEY`. If it exists, it creates an OpenAI-compatible Gemini client. OpenAI can serve as a fallback or a standalone provider. With neither configured, `node-llama-cpp` loads the local GGUF model."
 
 ### 12. How do you manage chat context?
 
@@ -793,7 +808,7 @@ These are concise defense answers for the topics most likely to come up in a tec
 
 ### 30. What are the main limitations?
 
-"It is designed for localhost, uses a small local model, stores binary images in MongoDB, has no streaming responses, uses a simple in-memory active-request lock, and lacks distributed session storage and full production hardening."
+"The Render demo stores binary images in MongoDB, has no streaming responses, uses a simple in-memory active-request lock, and lacks distributed session storage and full production hardening."
 
 ### 31. Why not use Redux?
 
@@ -814,6 +829,14 @@ These are concise defense answers for the topics most likely to come up in a tec
 ### 35. How would you defend the billing implementation?
 
 "I would explain that provider generation occurs before billing, deductions use a conditional atomic update, Stripe session IDs are uniquely redeemed, and compensation exists for later save failures. I would also admit that a real distributed system should use transactions or a ledger service for stronger guarantees."
+
+### 36. How do you prevent duplicate Razorpay credits?
+
+The server stores the price, owner and credit amount against the provider order. Both browser verification and signed webhooks fetch the payment. Settlement requires a matching captured INR payment without refunds. The user update adds credits only when the redemption token for this order is absent. [The concurrency test](Server/test/razorpay.test.js) runs two confirmations and two webhook deliveries at once and checks that only one grant occurred.
+
+### 37. How did AI assist development?
+
+The project builds on [GreatStack's tutorial](https://youtu.be/YEPH-DWnDPE). AI coding assistance helped implement, debug, test and document the application. The deployed product integrates pretrained models. A useful interview demonstration is to trace the cricket image request through the shared intent helper and the credit checks, then show how the test suite simulates provider failure.
 
 ## Known limitations and future improvements
 

@@ -10,6 +10,9 @@ import { imagekitProvider } from '../imagekit.js'
 import { illustration } from '../local-art.js'
 
 test('QuickGPT on an isolated temporary local database', async t => {
+  delete process.env.PAYMENT_GATEWAY
+  delete process.env.RENDER_EXTERNAL_URL
+  delete process.env.RAZORPAY_KEY_ID
   delete process.env.STRIPE_SECRET_KEY
   delete process.env.IMAGEKIT_URL_ENDPOINT
   const dbName = 'quickgpt_test_' + randomUUID().replaceAll('-', '')
